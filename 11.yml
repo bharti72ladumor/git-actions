@@ -1,0 +1,103 @@
+name: Build a war spring mvc project
+on:
+  push:
+    branches:
+      - main
+jobs:
+  build:
+    name: build and deploy spring-api
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v1
+        with:
+          java-version: '17'
+
+      - name: Build with maven
+        run: mvn clean install
+
+      - name: Show contents of the current working directory
+        run: ls -la
+      - name: Show contents of the target directory
+        run: ls -la target
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: spring-boot-jar
+          path: ./target/gitaction-demo-0.0.1-SNAPSHOT.jar
+#      - name: Run Test
+#        run: mvn test
+
+  deploy:
+    name: Deploy Docker Container
+    runs-on: ubuntu-latest
+    needs: build
+
+    steps:
+      - name: Download Built Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: spring-boot-jar
+          path: ./target/
+
+      - name: Copy JAR to Remote Server
+        uses: appleboy/scp-action@master
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: "./target/gitaction-demo-0.0.1-SNAPSHOT.jar"
+          target: "/mnt/67512856-643c-4b8d-81bf-5a0b77502236/pms/build/"
+
+      - name: SSH into Server and Start App
+        uses: appleboy/ssh-action@master
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            chmod +x /mnt/67512856-643c-4b8d-81bf-5a0b77502236/pms/build/start.sh
+            /mnt/67512856-643c-4b8d-81bf-5a0b77502236/pms/build/start.sh
+
+#    steps:
+#      - name: Checkout code
+#        uses: actions/checkout@v2
+#
+#      - name: Download artifact
+#        uses: actions/download-artifact@v2
+#        with:
+#          name: github-action-artifact
+#          path: ./target/
+#
+##      - name: Check server connectivity
+##        run: |
+##          echo "Pinging server..."
+##          ping -c 4 192.168.2.220
+##          echo "Checking SSH port access..."
+##          nc -zv 192.168.2.220 22
+#
+##      - name: Copy JAR to server
+##        uses: appleboy/scp-action@master
+##        with:
+##          host: 192.168.2.220
+##          port: 22
+##          username: pujan
+##          key: ${{ secrets.SSH_PRIVATE_KEY }}
+##          source: "./target/gitaction-demo-0.0.1-SNAPSHOT.jar"
+##          target: "/home/techhive/Documents/projects/test/"
+##          timeout: 180s
+#
+#
+#      - name: 📂 Sync files
+#        uses: wlixcc/SFTP-Deploy-Action@v1.0
+#        with:
+#           server: 192.168.2.129
+#           username: techhive
+#           port: 22
+#           ssh_private_key: ${{ secrets.SSH_PRIVATE_KEY }}
+#           local_path: ./build/
+#           remote_path: /home/techhive/Documents/projects/pms/build/testing/

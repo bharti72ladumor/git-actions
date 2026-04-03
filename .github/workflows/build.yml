@@ -1,0 +1,70 @@
+name: Build and Deploy SCP
+
+on:
+  push:
+    branches:
+      - main
+env:
+  APP_NAME: gitaction-demo
+  DEPLOY_PATH: /var/www/html
+  SERVER_USER: ubuntu
+  SERVER_IP: 13.204.68.130
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest # Run on your local Windows machine
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: 17
+          cache: maven
+          distribution: temurin
+
+      - name: Build with Maven
+        run: mvn clean package -DskipTests
+
+      - name: Generate version
+        id: version
+        run: echo "VERSION=$(date +%Y%m%d%H%M%S)" >> $GITHUB_OUTPUT
+
+      - name: Prepare SSH
+        run: | 
+            mkdir -p ~/.ssh 
+              echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_rsa 
+            chmod 600 ~/.ssh/id_rsa 
+            ssh-keyscan -H $SERVER_IP >> ~/.ssh/known_hosts
+
+      - name: Upload JAR
+        run: | 
+          scp target/*.jar $SERVER_USER@$SERVER_IP:$DEPLOY_PATH/$APP_NAME-${{ steps.version.outputs.VERSION }}.jar
+          
+      - name: Deploy Application #from sleep 10 statement are optional
+        run: | 
+            ssh $SERVER_USER@$SERVER_IP << EOF 
+          
+            cd $DEPLOY_PATH 
+            echo "Stopping old application..." 
+            pkill -f $APP_NAME || true 
+          
+            echo "Starting new version..." 
+            nohup java -jar $DEPLOY_PATH/$APP_NAME-${{ steps.version.outputs.VERSION }}.jar > app.log 2>&1 & 
+          
+            sleep 10 
+          
+            if pgrep -f $APP_NAME > /dev/null 
+            then 
+                echo "Application started successfully" 
+            else 
+                echo "Startup failed - rolling back" 
+              
+                LAST_JAR=\$(ls -t $APP_NAME-*.jar | sed -n 2p) 
+              
+                nohup java -jar \$LAST_JAR > app.log 2>&1 & 
+            fi 
+            EOF
+
